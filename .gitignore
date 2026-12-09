@@ -1,0 +1,5 @@
+banks/
+.arms/
+.local/
+__pycache__/
+*.pyc
