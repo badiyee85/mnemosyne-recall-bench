@@ -5,12 +5,13 @@ Produced on 2026-12-09 with `./run_all.sh 1 2 3 4 5 6 7 8`.
 | item | value |
 |---|---|
 | `main` arm | upstream `main` at `089369d60f80172ffc1e35dfa2740723b5e1fcc9`, unpatched |
-| `prefix_on` arm | the PR as first posted, `06aaf942c395b1ade630a826320e63bcc65cc61c` |
-| `mid_on` arm | the PR after the first round of review fixes, `9a7ee79a43c9b0e8fcc6de94650ead4b2b234b7f` |
-| `fix_on` and `fix_off` arms | the PR after the second round, `36f32db4b5ba27ad1c032ca0f79249f564c8fa5c` |
+| `r0_on` arm | the PR as first posted, `06aaf942c395b1ade630a826320e63bcc65cc61c` |
+| `r1_on` arm | after the first round of review fixes, `9a7ee79a43c9b0e8fcc6de94650ead4b2b234b7f` |
+| `r2_on` arm | after the second round, `36f32db4b5ba27ad1c032ca0f79249f564c8fa5c` |
+| `r3_on` and `r3_off` arms | after the third round, the PR now, `69dd618cb4a046255467bfd4a43282995c857975` |
 | core | `mnemosyne-memory` 4.2.5 from the same clone (editable) |
 | embedder | `BAAI/bge-small-en-v1.5`, local fastembed 0.9.1, onnxruntime 1.32.0, numpy 2.5.5, 384 dimensions |
-| vector storage | the default (`int8`); the bit-storage rule of the second round is not exercised by this benchmark |
+| vector storage | the default (`int8`); the bit-storage rule of round 2 is not exercised by this benchmark |
 | Python | 3.13.18 |
 | seeds | 1 to 8 (704 texts and 92 questions each; 672 answerable questions per arm in total) |
 | settings | `env -i`, `PYTHONHASHSEED=0`, flag `MNEMOSYNE_RECALL_CANONICAL_SEMANTIC` set only in the `*_on` arms |
@@ -30,21 +31,25 @@ in `results_summary.md` come from the deterministic banks.
 
 ## How to read the default-path check
 
-`main_repeat` (the baseline run a second time) and `fix_off` (the PR with the flag off) return exactly what
+`main_repeat` (the baseline run a second time) and `r3_off` (the PR with the flag off) return exactly what
 `main` returns, in all 736 result lists. With the flag off, nothing changes.
 
-## What the second round of fixes changed on this data
+## What each round changed on this data
 
-`mid_on` and `fix_on` differ in 94 of 736 result lists. On the answerable questions the only rank moves are:
-3 persona questions ("How does the user spend Sunday mornings?") go from rank 5 to not shown, and 3 chat
-questions go from not shown to rank 5. The cause is the rule that a row with no measured similarity keeps its
-slot when the list is cut to `limit`: a lexical-only filler row now holds the last slot that a canonical
-persona slot had, and in other lists the same rule frees a slot for a fact. Rank 1 does not change (53.9% in
-both arms) and pooled Top 5 is the same (79.8%).
+* **Round 0 to round 1** (`r0_on` to `r1_on`): the placeholder rule. Rank 1 rises from 51.5% to 53.9%, and
+  tokens per query fall from 146 to 102. The first version let an unrelated canonical row replace a
+  lexical-only hit: Rank 1 for questions that a chat fragment answers was 0.0% and is 34.9%.
+* **Round 1 to round 2** (`r1_on` to `r2_on`): the cut to `limit` keeps unmeasured rows. 94 of 736 result
+  lists differ. On the answerable questions, 3 persona questions ("How does the user spend Sunday
+  mornings?") go from rank 5 to not shown, and 3 chat questions go from not shown to rank 5. Rank 1 does not
+  change (53.9% in both arms) and pooled Top 5 is the same (79.8%).
+* **Round 2 to round 3** (`r2_on` to `r3_on`): a longer row that extends a canonical row survives
+  deduplication. **0 of 736 result lists differ.** This data has no such row, so the benchmark neither
+  supports nor contradicts this fix. Its evidence is the unit tests and the mutant (see the pull request).
 
-`bit_probe.py` checks the bit-storage rule against a real database (not a monkeypatch):
+`bit_probe.py` checks the bit-storage rule of round 2 against a real database (not a monkeypatch):
 
 ```
-env -i ... VT=bit python bit_probe.py .arms/fix_src   ->  adapter says dense_score is cosine: False
-env -i ... VT=int8 / float32 / unset                  ->  adapter says dense_score is cosine: True
+env -i ... VT=bit python bit_probe.py .arms/r3_src   ->  adapter says dense_score is cosine: False
+env -i ... VT=int8 / float32 / unset                 ->  adapter says dense_score is cosine: True
 ```

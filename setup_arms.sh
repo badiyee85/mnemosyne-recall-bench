@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Build the four adapter source trees that run_all.sh compares, from git refs of a Mnemosyne clone.
-#   ./setup_arms.sh /path/to/mnemosyne-clone [MAIN_REF] [PREFIX_REF] [FIX_REF] [MID_REF]
-# Defaults: the commits listed in RUN_NOTES.md (upstream main 089369d, the PR as first posted 06aaf94, the PR now 36f32db,
-# the PR after the first round of review fixes 9a7ee79).
+# Build the five adapter source trees that run_all.sh compares, from git refs of a Mnemosyne clone.
+#   ./setup_arms.sh /path/to/mnemosyne-clone [MAIN_REF] [R0_REF] [R1_REF] [R2_REF] [R3_REF]
+# Defaults pin the exact commits behind the published numbers (see RUN_NOTES.md):
+#   main  089369d  upstream main, unpatched
+#   r0    06aaf94  the PR as first posted
+#   r1    9a7ee79  after the first round of review fixes
+#   r2    36f32db  after the second round
+#   r3    69dd618  after the third round, the PR now
 # The clone needs those commits: the PR branch and an `upstream` remote that points at mnemosyne-oss/mnemosyne, fetched.
 set -euo pipefail
 clone="${1:?path to a Mnemosyne clone}"
-# Defaults pin the exact commits behind the published numbers (see RUN_NOTES.md).
 main_ref="${2:-089369d60f80172ffc1e35dfa2740723b5e1fcc9}"
-prefix_ref="${3:-06aaf942c395b1ade630a826320e63bcc65cc61c}"
-fix_ref="${4:-36f32db4b5ba27ad1c032ca0f79249f564c8fa5c}"
-mid_ref="${5:-9a7ee79a43c9b0e8fcc6de94650ead4b2b234b7f}"
+r0_ref="${3:-06aaf942c395b1ade630a826320e63bcc65cc61c}"
+r1_ref="${4:-9a7ee79a43c9b0e8fcc6de94650ead4b2b234b7f}"
+r2_ref="${5:-36f32db4b5ba27ad1c032ca0f79249f564c8fa5c}"
+r3_ref="${6:-69dd618cb4a046255467bfd4a43282995c857975}"
 here="$(cd "$(dirname "$0")" && pwd)"
 rm -rf "$here/.arms"
-for pair in "main_src:$main_ref" "prefix_src:$prefix_ref" "mid_src:$mid_ref" "fix_src:$fix_ref"; do
+for pair in "main_src:$main_ref" "r0_src:$r0_ref" "r1_src:$r1_ref" "r2_src:$r2_ref" "r3_src:$r3_ref"; do
   dir="${pair%%:*}"; ref="${pair#*:}"
   mkdir -p "$here/.arms/$dir"
   git -C "$clone" archive "$ref" integrations/hermes/src | tar -x -C "$here/.arms/$dir" --strip-components=3
