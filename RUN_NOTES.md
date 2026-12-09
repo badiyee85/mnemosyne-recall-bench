@@ -15,20 +15,32 @@ Produced on 2026-12-09 with `./run_all.sh 1 2 3 4 5 6 7 8`.
 | seeds | 1 to 8 (704 texts and 92 questions each; 672 answerable questions per arm in total) |
 | settings | `env -i`, `PYTHONHASHSEED=0`, flag `MNEMOSYNE_RECALL_CANONICAL_SEMANTIC` set only in the `*_on` arms |
 
+## The banks are deterministic
+
+A first version of `build_bank.py` used random memory ids and wall-clock time stamps. Recall decays a row's
+score by its age (half-life 168 hours) and breaks exact ties by id, so a rebuilt bank ranked a near-tie
+differently: a fresh-clone reproduction of seed 2 differed by one question in Top 5. Re-running the same arm
+on the same bank always gave the same ranks, so the cause was the bank build and not the run.
+
+`build_bank.py` now derives every memory id from the seed and the text id, and stamps every row with one
+fixed time. `check_bank_determinism.py` compares every row of `working_memory`, `canonical_facts` and
+`memory_embeddings` of two banks. Two builds of seed 1, three seconds apart, are identical in all three
+tables, and the same check reports `DIFFERENT` (exit 1) against a bank from the first version. All numbers
+in `results_summary.md` come from the deterministic banks.
+
 ## How to read the default-path check
 
-Two runs of identical unpatched code (`main` and `main_repeat`) already differ in 13 of 736 result lists:
-the beam breaks some score ties in an order that `PYTHONHASHSEED` does not fully fix. `fix_off` differs from
-`main` in the same 13 lists. In both comparisons **no answerable question changes rank**, so with the flag off
-the answer is found at the same place as on `main`.
+`main_repeat` (the baseline run a second time) and `fix_off` (the PR with the flag off) return exactly what
+`main` returns, in all 736 result lists. With the flag off, nothing changes.
 
 ## What the second round of fixes changed on this data
 
-`mid_on` and `fix_on` differ in 119 of 736 result lists, almost all in filler rows. On the answerable
-questions the only rank moves are: 4 persona questions ("How does the user spend Sunday mornings?") go from
-rank 5 to not shown, and 1 chat question goes from not shown to rank 5. The cause is the rule that a row with
-no measured similarity keeps its slot when the list is cut to `limit`: a lexical-only filler row now holds
-the last slot that a canonical persona slot had. Rank 1 does not change (54.2% in both arms).
+`mid_on` and `fix_on` differ in 94 of 736 result lists. On the answerable questions the only rank moves are:
+3 persona questions ("How does the user spend Sunday mornings?") go from rank 5 to not shown, and 3 chat
+questions go from not shown to rank 5. The cause is the rule that a row with no measured similarity keeps its
+slot when the list is cut to `limit`: a lexical-only filler row now holds the last slot that a canonical
+persona slot had, and in other lists the same rule frees a slot for a fact. Rank 1 does not change (53.9% in
+both arms) and pooled Top 5 is the same (79.8%).
 
 `bit_probe.py` checks the bit-storage rule against a real database (not a monkeypatch):
 

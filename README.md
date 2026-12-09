@@ -74,6 +74,15 @@ cannot change the embedder. It also sets `PYTHONHASHSEED=0`: the beam breaks sco
 without it two runs of the same unpatched code can differ by a few rows. The first run downloads the
 embedding model (about 65 MB) into `~/.cache/mnemosyne-bench/fastembed`.
 
+The banks are deterministic: every memory id comes from the seed and the text id, and every row has one
+fixed time stamp (recall decays a score by the row's age against the wall clock, and breaks exact ties by id,
+so random ids and real time stamps made a rebuilt bank rank a near-tie differently). To check your own build
+against another one, run `python check_bank_determinism.py banks/seed1/bank.db <other>/seed1/bank.db`. See
+`RUN_NOTES.md` for the proof and for the exact commits and versions behind `results_summary.md`.
+
+`bit_probe.py` is a small check of one rule of the PR (bit storage): it builds a database under each
+`MNEMOSYNE_VEC_TYPE` and prints whether the adapter treats the beam's `dense_score` as a cosine.
+
 ## Limits
 
 * The data is invented. It copies the shape of the failure in #1227 (a diffuse canonical summary beside a
