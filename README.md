@@ -46,8 +46,9 @@ stored text, so a hit is never an accident.
 | `main` | upstream `main`, unpatched | off |
 | `main_repeat` | the same, run again (noise floor) | off |
 | `prefix_on` | the PR as first posted (`06aaf94`) | `MNEMOSYNE_RECALL_CANONICAL_SEMANTIC=1` |
-| `fix_off` | the PR after the review fixes | off (must equal `main`) |
-| `fix_on` | the PR after the review fixes | on |
+| `mid_on` | the PR after the first round of review fixes (`9a7ee79`) | on |
+| `fix_off` | the PR now (`36f32db`) | off (must equal `main`) |
+| `fix_on` | the PR now (`36f32db`) | on |
 
 Every arm calls the real `MnemosyneMemoryProvider.handle_tool_call("mnemosyne_recall", ...)` on a copy of
 the same database file (recall writes `recall_count` back, so each arm gets its own copy).
@@ -63,8 +64,8 @@ cd ..
 
 # 2. this repository
 git clone https://github.com/badiyee85/mnemosyne-recall-bench.git && cd mnemosyne-recall-bench
-./setup_arms.sh ../mnemosyne                      # builds .arms/{main_src,prefix_src,fix_src}
-export PY=$PWD/../mnemosyne/.venv/bin/python MAIN_SRC=$PWD/.arms/main_src PREFIX_SRC=$PWD/.arms/prefix_src FIX_SRC=$PWD/.arms/fix_src
+./setup_arms.sh ../mnemosyne                      # builds .arms/{main_src,prefix_src,mid_src,fix_src}
+export PY=$PWD/../mnemosyne/.venv/bin/python MAIN_SRC=$PWD/.arms/main_src PREFIX_SRC=$PWD/.arms/prefix_src MID_SRC=$PWD/.arms/mid_src FIX_SRC=$PWD/.arms/fix_src
 ./run_all.sh 1 2 3 4 5 6 7 8                      # about 10 minutes on 8 CPU cores, writes results_summary.md
 ```
 
