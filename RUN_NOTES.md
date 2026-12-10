@@ -9,7 +9,8 @@ Produced on 2026-12-09 with `./run_all.sh 1 2 3 4 5 6 7 8`.
 | `r1_on` arm | after the first round of review fixes, `9a7ee79a43c9b0e8fcc6de94650ead4b2b234b7f` |
 | `r2_on` arm | after the second round, `36f32db4b5ba27ad1c032ca0f79249f564c8fa5c` |
 | `r3_off` and `r3_on` arms | after the third round, `69dd618cb4a046255467bfd4a43282995c857975` |
-| `r4_off` and `r4_on` arms | after the fourth round, the PR now, `d1276556e1aef9ce702641c29ccb97d6fd3944b8` |
+| `r4_off` and `r4_on` arms | after the fourth round, `d1276556e1aef9ce702641c29ccb97d6fd3944b8` |
+| `r5_off` and `r5_on` arms | after the fifth round, the PR now, `c8f1f4baf603a72543a9b865be728e25591df572` |
 | core | `mnemosyne-memory` 4.2.5 from the same clone (editable) |
 | embedder | `BAAI/bge-small-en-v1.5`, local fastembed 0.9.1, onnxruntime 1.32.0, numpy 2.5.5, 384 dimensions |
 | vector storage | the default (`int8`); the bit-storage rule of round 2 is not exercised by this benchmark |
@@ -120,3 +121,29 @@ the committed code, not on the spike.
 `main`) because a short canonical row that cosine ranks low is still not admitted. The change does not touch
 that. On the unanswerable questions a canonical row is at Rank 1 for 34 of 64 questions (design seeds) against
 31 for `r3` and 41 for `main`.
+
+## Round 5: two review findings on round 4
+
+CodeRabbit reviewed the round-4 commit and raised two findings on the new code. Both were checked against the
+real code before any change, and both were real.
+
+1. **A stale vector.** `mnemosyne_validate update` rewrites a row's text and leaves its old vector in
+   `memory_embeddings`. Round 4 placed a word-only row by that vector. Fix: a vector is used only when it is newer
+   than the row's `validated_at`; a store that cannot show this yields no placement.
+2. **The shared-surface score sort.** With shared-surface reads on, the handler sorts the merged list by score. The
+   core returns beam rows out of score order (25 of 92 lists on seed 1), so copying only the neighbour's score
+   let a later row jump over the canonical row. Fix: the canonical row takes the highest score among the rows it
+   was placed ahead of.
+
+**Proof, in three parts.**
+
+* Unit tests (52 in the file), 7 of them fail on the round-4 code, and 18 hand-made mutants are all killed.
+* `e2e_traces.py validate` uses the real `mnemosyne_validate` tool. On the round-4 tree the canonical row stays
+  ahead of the updated row (the stale vector is used). On the round-5 tree the updated row is ahead.
+* `e2e_traces.py surface` recalls every question with a shared surface read (an empty surface bank, so only the
+  score sort acts). On 16 banks (1472 questions) round 5 differs from round 4 in 160 lists. 14 answerable
+  questions rank better and none rank worse. Rank 1 and Top 5 totals do not change.
+
+**The standard arms do not change.** `r5_on` equals `r4_on` in all 1472 result lists of banks 1 to 16, because the
+banks have no validated rows and no shared surface. `r5_off` equals `main` in all 1472 lists. So the two fixes are
+supported by the tests, the mutants and the traces above, and not by the table in `results_summary.md`.
