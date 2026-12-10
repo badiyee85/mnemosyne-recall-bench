@@ -8,7 +8,8 @@ Produced on 2026-12-09 with `./run_all.sh 1 2 3 4 5 6 7 8`.
 | `r0_on` arm | the PR as first posted, `06aaf942c395b1ade630a826320e63bcc65cc61c` |
 | `r1_on` arm | after the first round of review fixes, `9a7ee79a43c9b0e8fcc6de94650ead4b2b234b7f` |
 | `r2_on` arm | after the second round, `36f32db4b5ba27ad1c032ca0f79249f564c8fa5c` |
-| `r3_on` and `r3_off` arms | after the third round, the PR now, `69dd618cb4a046255467bfd4a43282995c857975` |
+| `r3_off` and `r3_on` arms | after the third round, `69dd618cb4a046255467bfd4a43282995c857975` |
+| `r4_off` and `r4_on` arms | after the fourth round, the PR now, `d1276556e1aef9ce702641c29ccb97d6fd3944b8` |
 | core | `mnemosyne-memory` 4.2.5 from the same clone (editable) |
 | embedder | `BAAI/bge-small-en-v1.5`, local fastembed 0.9.1, onnxruntime 1.32.0, numpy 2.5.5, 384 dimensions |
 | vector storage | the default (`int8`); the bit-storage rule of round 2 is not exercised by this benchmark |
@@ -53,3 +54,69 @@ in `results_summary.md` come from the deterministic banks.
 env -i ... VT=bit python bit_probe.py .arms/r3_src   ->  adapter says dense_score is cosine: False
 env -i ... VT=int8 / float32 / unset                 ->  adapter says dense_score is cosine: True
 ```
+
+* **Round 3 to round 4** (`r3_on` to `r4_on`): a word-only beam row is placed by the cosine of its stored
+  vector. See the next section.
+
+## Round 4: an attempt to make the patch measurably better
+
+The question was whether a further change makes the patch better by a test that was fixed in advance. The
+plan, written before any candidate ran, set nine criteria and two data sets: seeds 1 to 8 for design (already
+seen, used for diagnosis only) and seeds 9 to 16 for the decision. The seeds 9 to 16 were built before any
+candidate existed and were run once, with the final code, after the design was frozen. No constant was tuned.
+
+**What the design data showed (seeds 1 to 8).** Two losses of the patch were traced to code, not luck. A word-only
+beam row has no measured cosine, so it is never displaced, and a canonical row that answers the question lands
+behind it (canonical Rank 1 72.7% against 85.2% on `main`). And with the flag on the canonical lookup is by
+cosine alone, so a short canonical row that cosine ranks low is never admitted (persona Rank 1 17.2% against
+20.3%).
+
+**Candidates, all reported:**
+
+| candidate | result on design data | outcome |
+|---|---|---|
+| G: keep `main`'s word-lookup canonical rows as extra rows | fact Top 5 95.1% to 85.7%, more canonical rows on unanswerable questions (51 to 60) | rejected |
+| E: embed the word-only rows to give them a cosine | canonical Rank 1 72.7% to 78.9%, Top 5 on chat questions 84.4% to 82.8%, unanswerable canonical rows 51 to 55 | placement idea kept, the cost rejected |
+| F: score a canonical row by its best sentence as well as its whole body | alone: no change in MRR. With E: canonical Rank 1 86.7% but Top 5 -0.3 against the stored-vector variant, 10 better and 13 worse | not carried forward |
+| P: use the cosine for placement only, and keep the unmeasured protection from the cut | removes E's chat cost and the extra unanswerable rows | kept |
+| **EP, as committed (`r4`)**: read the cosine from the vector the beam already stores in `memory_embeddings` | see below | **adopted** |
+
+**Deviation from the plan.** The spike embedded the word-only rows. The committed code reads the vector that the
+beam stored when it wrote the row, so it needs no embedder call and no new cache. The decision data was run on
+the committed code, not on the spike.
+
+**Result on the decision seeds (9 to 16, 672 answerable questions, one run):**
+
+| | main | r3 (previous round) | r4 (now) |
+|---|---|---|---|
+| Rank 1 | 24.1% | 53.1% | 54.5% |
+| Top 5 | 78.3% | 78.0% | 78.4% |
+| MRR | 0.475 | 0.635 | 0.645 |
+| tokens per query | 111 | 98 | 98 |
+
+* `r4_on` against `r3_on`: MRR +0.0097 (95% bootstrap interval +0.0041 to +0.0161), Rank 1 +1.3 points
+  (+0.6 to +2.2), Top 5 +0.4 points (0.0 to +1.0). 15 questions rank better and 5 rank worse. 103 of 736 result
+  lists differ. In 8 of 8 banks MRR is not lower.
+* Per class, Rank 1 (r3 to r4): canonical 75.0% to 82.0% (`main`: 81.2%), persona 21.1% to 21.1%, fact and chat unchanged.
+* With the flag off, `r4_off` returns what `main` returns in all result lists of both seed sets.
+* Seeds 1 to 8 (design data, for completeness): `r4_on` against `r3_on` Rank 1 +1.0 points (+0.3 to +1.9),
+  Top 5 +0.3 (0.0 to +0.7), 18 better and 6 worse by rank. Canonical Rank 1 is 78.9% (`main`: 85.2%).
+
+**Criteria, as written before the run:**
+
+| | criterion | result |
+|---|---|---|
+| A1 | MRR change against `r3`, interval lower bound above 0 | met: +0.0097 (+0.0041 to +0.0161) |
+| A2 | Top 5 not below -0.5 points | met: +0.4 |
+| A3 | No class more than 1.0 point lower in Rank 1 | met: no class is lower |
+| A4 | Flag off equals `main` | met |
+| A5 | Canonical rows shown for unanswerable questions not above `main` | met: 44 against 45 (decision), 51 against 51 (design) |
+| A6 | Tokens not above `main`; embedder calls | met: 98 against 111. Zero extra embedder calls. One extra SQLite read per recall, and only when a word-only row is in the list |
+| A7 | Private real corpus, run locally, not lower | met: better on some questions, worse on none. Only the direction is reported here |
+| A8 | Red-first tests, all mutants killed, suite green | met: 13 new tests (4 fail on the round-3 code, the other 9 are controls for the fallbacks), 6 new mutants and all 15 mutants killed, 1193 passed and 3 skipped |
+| A9 | About 60 added lines or fewer | **missed on the letter**: 74 added and 7 removed lines in the adapter, about 20 of them docstring |
+
+**What did not change.** The persona loss is still there (Rank 1 21.1% on the decision seeds against 25.0% on
+`main`) because a short canonical row that cosine ranks low is still not admitted. The change does not touch
+that. On the unanswerable questions a canonical row is at Rank 1 for 34 of 64 questions (design seeds) against
+31 for `r3` and 41 for `main`.
